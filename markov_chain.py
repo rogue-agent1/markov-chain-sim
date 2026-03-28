@@ -1,63 +1,53 @@
 #!/usr/bin/env python3
-"""markov_chain — Text generation using Markov chains. Zero deps."""
+"""markov_chain - Markov chain with transition matrix and steady state."""
 import sys, random
 
-class MarkovChain:
-    def __init__(self, order=2):
-        self.order = order
-        self.chain = {}
-        self.starts = []
+def build_matrix(transitions):
+    states=sorted(set(s for pair in transitions for s in pair[:2]))
+    n=len(states); idx={s:i for i,s in enumerate(states)}
+    matrix=[[0.0]*n for _ in range(n)]
+    for fr,to,prob in transitions:
+        matrix[idx[fr]][idx[to]]=prob
+    return states, matrix
 
-    def train(self, text):
-        words = text.split()
-        if len(words) <= self.order:
-            return
-        for i in range(len(words) - self.order):
-            key = tuple(words[i:i+self.order])
-            nxt = words[i+self.order]
-            self.chain.setdefault(key, []).append(nxt)
-            if i == 0 or words[i-1].endswith('.'):
-                self.starts.append(key)
+def steady_state(matrix, steps=1000):
+    n=len(matrix)
+    state=[1/n]*n
+    for _ in range(steps):
+        new=[0.0]*n
+        for j in range(n):
+            for i in range(n): new[j]+=state[i]*matrix[i][j]
+        state=new
+    return state
 
-    def generate(self, length=50, seed=None):
-        if seed:
-            random.seed(seed)
-        if not self.starts:
-            return ""
-        key = random.choice(self.starts)
-        result = list(key)
-        for _ in range(length - self.order):
-            options = self.chain.get(key)
-            if not options:
-                key = random.choice(self.starts)
-                continue
-            nxt = random.choice(options)
-            result.append(nxt)
-            key = tuple(result[-self.order:])
-        return ' '.join(result)
+def simulate(states, matrix, start, steps=20):
+    idx={s:i for i,s in enumerate(states)}
+    current=start; path=[current]
+    for _ in range(steps):
+        i=idx[current]
+        r=random.random(); cumul=0
+        for j,p in enumerate(matrix[i]):
+            cumul+=p
+            if r<=cumul: current=states[j]; break
+        path.append(current)
+    return path
 
-    def stats(self):
-        total_transitions = sum(len(v) for v in self.chain.values())
-        return {
-            'states': len(self.chain),
-            'transitions': total_transitions,
-            'starts': len(self.starts),
-            'avg_options': total_transitions / len(self.chain) if self.chain else 0
-        }
+def demo():
+    # Weather model
+    transitions=[('Sunny','Sunny',0.8),('Sunny','Rainy',0.2),
+                 ('Rainy','Rainy',0.6),('Rainy','Sunny',0.4)]
+    states,matrix=build_matrix(transitions)
+    print("Weather Markov Chain:")
+    print(f"  States: {states}")
+    for i,s in enumerate(states):
+        print(f"  {s}: {['%.1f'%p for p in matrix[i]]}")
+    ss=steady_state(matrix)
+    print(f"\n  Steady state: {dict(zip(states,['%.3f'%p for p in ss]))}")
+    path=simulate(states,matrix,'Sunny',30)
+    print(f"\n  Simulation: {' -> '.join(path[:15])}...")
 
 def main():
-    sample = """The quick brown fox jumps over the lazy dog. The quick brown cat
-    sits on the lazy mat. The lazy dog sleeps in the sun. The brown fox runs
-    through the forest. The quick rabbit hops over the fence. The lazy cat
-    watches the quick brown fox. The sun sets over the lazy town."""
-    mc = MarkovChain(order=2)
-    mc.train(sample)
-    stats = mc.stats()
-    print(f"Markov chain (order={mc.order}):")
-    print(f"  States: {stats['states']}, Transitions: {stats['transitions']}")
-    print(f"\nGenerated text:")
-    for i in range(3):
-        print(f"  {i+1}. {mc.generate(20, seed=i)}")
+    args=sys.argv[1:]
+    if not args or args[0]=='demo': demo()
 
-if __name__ == "__main__":
-    main()
+if __name__=='__main__': main()
